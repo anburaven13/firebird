@@ -24,6 +24,21 @@ export function devicePixelNudge(pos: number, dpr: number): number {
   return frac < 0.01 || frac > 0.99 ? 0 : (1 - frac) / dpr;
 }
 
+/**
+ * Unzoomed CSS margin delta needed to align a scaled scroll pane onto a whole physical pixel
+ * without relying on integer-rounded `offsetWidth`.
+ */
+export function computePaneNudge(
+  rectPos: number,
+  prevNudge: number,
+  dpr: number,
+  zoom: number
+): number {
+  const safeZoom = zoom > 0 && Number.isFinite(zoom) ? zoom : 1;
+  const safeDpr = dpr > 0 && Number.isFinite(dpr) ? dpr : 1;
+  return devicePixelNudge(rectPos - prevNudge * safeZoom, safeDpr) / safeZoom;
+}
+
 export function waveSmoothScroll(node: HTMLElement, opts: ScrollOptions = {}) {
   let axis = opts.axis ?? 'y';
   let allowDrag = opts.drag ?? axis === 'x';
@@ -296,6 +311,7 @@ export function waveSmoothScroll(node: HTMLElement, opts: ScrollOptions = {}) {
   let resizeObs: ResizeObserver | null = null;
   let mutationObs: MutationObserver | null = null;
   let snapObs: ResizeObserver | null = null;
+  let scaleObs: MutationObserver | null = null;
 
   // Keep the pane's top-left corner on whole device pixels (see devicePixelNudge).
   // Nudge is worked out from the position minus the nudge already applied and only written
@@ -304,14 +320,21 @@ export function waveSmoothScroll(node: HTMLElement, opts: ScrollOptions = {}) {
   let nudgeTop = 0;
   let nudgeLeft = 0;
   let snapFrame = 0;
+  const readZoom = () => {
+    if (typeof getComputedStyle !== 'function' || typeof document === 'undefined' || !document.documentElement) {
+      return 1;
+    }
+    const raw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lw-ui-scale'));
+    return Number.isFinite(raw) && raw > 0 ? raw : 1;
+  };
   const snapToDevicePixels = () => {
     snapFrame = 0;
     const rect = node.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const dpr = window.devicePixelRatio || 1;
-    const zoom = node.offsetWidth > 0 ? rect.width / node.offsetWidth : 1;
-    const top = devicePixelNudge(rect.top - nudgeTop * zoom, dpr) / zoom;
-    const left = devicePixelNudge(rect.left - nudgeLeft * zoom, dpr) / zoom;
+    const zoom = readZoom();
+    const top = computePaneNudge(rect.top, nudgeTop, dpr, zoom);
+    const left = computePaneNudge(rect.left, nudgeLeft, dpr, zoom);
     if (Math.abs(top - nudgeTop) < 0.001 && Math.abs(left - nudgeLeft) < 0.001) return;
     const style = getComputedStyle(node);
     node.style.marginTop = `${(parseFloat(style.marginTop) || 0) - nudgeTop + top}px`;
@@ -422,6 +445,10 @@ export function waveSmoothScroll(node: HTMLElement, opts: ScrollOptions = {}) {
     snapObs = new ResizeObserver(scheduleSnap);
     snapObs.observe(node);
     if (node.parentElement) snapObs.observe(node.parentElement);
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      scaleObs = new MutationObserver(scheduleSnap);
+      scaleObs.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    }
     window.addEventListener('resize', scheduleSnap);
   }
 
@@ -456,6 +483,7 @@ export function waveSmoothScroll(node: HTMLElement, opts: ScrollOptions = {}) {
       resizeObs?.disconnect();
       mutationObs?.disconnect();
       snapObs?.disconnect();
+      scaleObs?.disconnect();
       cancelAnimationFrame(snapFrame);
       window.removeEventListener('resize', scheduleSnap);
       thumb?.remove();

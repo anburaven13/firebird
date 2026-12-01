@@ -63,5 +63,7 @@
 <style>
   .stage-scroll {
     overscroll-behavior: contain;
+    /* Keep the route container on its own compositing layer without creating a fixed containing block. */
+    will-change: opacity;
   }
 </style>

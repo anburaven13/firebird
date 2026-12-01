@@ -117,3 +117,14 @@ test('devicePixelNudge lands panes on whole device pixels', () => {
   assert.ok(on(281.4, 1.25));
   assert.equal(nudge(57, 1), 0);
 });
+
+test('computePaneNudge removes offsetWidth rounding error and respects UI scale', () => {
+  const compute = runInNewContext(source + '\ncomputePaneNudge', {});
+  // Half-pixel left edge at 150% DPI (281 CSS = 421.5 dev px) nudges by exact 1/3 CSS px.
+  assert.ok(Math.abs(compute(281, 0, 1.5, 1) - 1 / 3) < 1e-9);
+  // Once that nudge puts rect.left on 281.3333 CSS (422 dev px), re-running is a no-op.
+  assert.ok(Math.abs(compute(281 + 1 / 3, 1 / 3, 1.5, 1) - 1 / 3) < 1e-9);
+  // UI zoom (1.25) scales marginLeft proportionally, so unzoomed margin delta shrinks by 1 / zoom.
+  const zoomNudge = compute(100.333333, 0, 1.5, 1.25);
+  assert.ok(Math.abs(((100.333333 + zoomNudge * 1.25) * 1.5) - Math.round((100.333333 + zoomNudge * 1.25) * 1.5)) < 1e-5);
+});
