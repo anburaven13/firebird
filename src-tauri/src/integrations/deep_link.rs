@@ -98,6 +98,14 @@ impl DeepLinks {
 async fn register_windows_scheme() {
     use tokio::process::Command;
 
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let run_reg = |args: &[&str]| {
+        let mut cmd = Command::new("reg");
+        cmd.args(args).creation_flags(CREATE_NO_WINDOW);
+        async move { cmd.output().await }
+    };
+
     let Ok(exe_path) = std::env::current_exe() else {
         return;
     };
@@ -106,11 +114,7 @@ async fn register_windows_scheme() {
     const COMMAND_KEY: &str = r"HKCU\Software\Classes\lastwave\shell\open\command";
     let command = format!("\"{exe}\" \"%1\"");
 
-    if let Ok(current) = Command::new("reg")
-        .args(["query", COMMAND_KEY, "/ve"])
-        .output()
-        .await
-    {
+    if let Ok(current) = run_reg(&["query", COMMAND_KEY, "/ve"]).await {
         if current.status.success() {
             let stdout = String::from_utf8_lossy(&current.stdout);
             if stdout.contains(&command) {
@@ -119,18 +123,9 @@ async fn register_windows_scheme() {
         }
     }
 
-    let _ = Command::new("reg")
-        .args(["add", ROOT, "/ve", "/d", "URL:LastWave", "/f"])
-        .output()
-        .await;
-    let _ = Command::new("reg")
-        .args(["add", ROOT, "/v", "URL Protocol", "/d", "", "/f"])
-        .output()
-        .await;
-    let _ = Command::new("reg")
-        .args(["add", COMMAND_KEY, "/ve", "/d", &command, "/f"])
-        .output()
-        .await;
+    let _ = run_reg(&["add", ROOT, "/ve", "/d", "URL:LastWave", "/f"]).await;
+    let _ = run_reg(&["add", ROOT, "/v", "URL Protocol", "/d", "", "/f"]).await;
+    let _ = run_reg(&["add", COMMAND_KEY, "/ve", "/d", &command, "/f"]).await;
 }
 
 #[cfg(test)]

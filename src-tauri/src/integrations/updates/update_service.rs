@@ -456,8 +456,10 @@ async fn launch_downloaded_package(save_path: &Path, temp_dir: &Path) -> bool {
     {
         let _ = temp_dir;
         if lower.ends_with(".exe") {
+            use std::os::windows::process::CommandExt;
             let _ = std::process::Command::new("cmd")
                 .args(["/C", "start", "", &save_path.to_string_lossy()])
+                .creation_flags(0x0800_0000)
                 .spawn();
             tokio::time::sleep(Duration::from_millis(400)).await;
             return true;

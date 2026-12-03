@@ -263,7 +263,7 @@ impl SpotifyWebPlayer {
             .header("User-Agent", USER_AGENT)
             .header("Referer", PLAYER_PAGE)
             .header("Accept", accept)
-            .timeout(Duration::from_secs(40));
+            .timeout(Duration::from_secs(15));
 
         match req.send().await {
             Ok(res) if res.status().is_success() => {
@@ -314,16 +314,18 @@ impl SpotifyWebPlayer {
         }
 
         let mut detected: Option<String> = None;
+        let mut enabled_cmd = Command::new("reg");
+        enabled_cmd.args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            "/v",
+            "ProxyEnable",
+        ]);
+        #[cfg(target_os = "windows")]
+        enabled_cmd.creation_flags(0x0800_0000);
         let enabled_out = tokio::time::timeout(
             Duration::from_secs(3),
-            Command::new("reg")
-                .args([
-                    "query",
-                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-                    "/v",
-                    "ProxyEnable",
-                ])
-                .output(),
+            enabled_cmd.output(),
         )
         .await;
 
@@ -336,16 +338,18 @@ impl SpotifyWebPlayer {
             });
             let stdout = String::from_utf8_lossy(&enabled.stdout);
             if enabled.status.success() && ENABLE_RE.is_match(&stdout) {
+                let mut server_cmd = Command::new("reg");
+                server_cmd.args([
+                    "query",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+                    "/v",
+                    "ProxyServer",
+                ]);
+                #[cfg(target_os = "windows")]
+                server_cmd.creation_flags(0x0800_0000);
                 let server_out = tokio::time::timeout(
                     Duration::from_secs(3),
-                    Command::new("reg")
-                        .args([
-                            "query",
-                            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-                            "/v",
-                            "ProxyServer",
-                        ])
-                        .output(),
+                    server_cmd.output(),
                 )
                 .await;
                 if let Ok(Ok(server)) = server_out {
@@ -436,6 +440,8 @@ impl SpotifyWebPlayer {
         let mut args = vec![
             "-sS".to_string(),
             "-L".to_string(),
+            "--connect-timeout".to_string(),
+            "6".to_string(),
             "--max-time".to_string(),
             timeout_seconds.to_string(),
         ];
@@ -453,13 +459,15 @@ impl SpotifyWebPlayer {
             "-".to_string(),
         ]);
 
-        let mut child = Command::new("curl.exe")
+        let mut curl_cmd = Command::new("curl.exe");
+        curl_cmd
             .args(&args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .ok()?;
+            .stderr(std::process::Stdio::piped());
+        #[cfg(target_os = "windows")]
+        curl_cmd.creation_flags(0x0800_0000);
+        let mut child = curl_cmd.spawn().ok()?;
 
         let mut cfg = format!("url = \"{}\"\n", Self::curl_escape(url));
         for (k, v) in headers {
